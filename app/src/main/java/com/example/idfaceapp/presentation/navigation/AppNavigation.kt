@@ -7,7 +7,6 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.example.checkinapp.CheckInApp1
 import com.example.idfaceapp.presentation.screens.AccountScreen2
 import com.example.idfaceapp.presentation.screens.AverangeWokingHours
 import com.example.idfaceapp.presentation.screens.CheckInApp
@@ -22,13 +21,12 @@ import com.example.idfaceapp.presentation.screens.SplashScreen
 @Composable
 fun AppNavigation(navController: NavHostController) {
     //val viewModel: MovieViewModel = viewModel()
-    NavHost(navController = navController, startDestination = "splash") {//splash
+    NavHost(navController = navController, startDestination = "Home_Opening") {//splash
         composable("splash") { SplashScreen(navController = navController) }
         composable("login") { LoginScreen(navController = navController) }
         composable("register") { RegisterScreen(navController = navController) }
         composable("account") { AccountScreen2(navController = navController) }
         composable("Home_Opening"){CheckInApp(navController = navController) }
-        composable("Home_Opening1"){CheckInApp1() }
         composable("History"){HistoryScreen(navController = navController) }
         composable("AverageWorkingHours"){AverangeWokingHours(navController = navController) }
         composable("LateWorkingHours"){LateWorkingHours(navController = navController) }

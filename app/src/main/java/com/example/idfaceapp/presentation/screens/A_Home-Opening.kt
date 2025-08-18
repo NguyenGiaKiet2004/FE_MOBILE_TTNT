@@ -54,7 +54,7 @@ import java.util.*
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-// Enhanced ViewModel with auto-capture and success animation
+// Updated ViewModel with new logic
 class CheckInViewModel : ViewModel() {
     private val _checkInTime = mutableStateOf<Date?>(null)
     val checkInTime: State<Date?> = _checkInTime
@@ -83,69 +83,128 @@ class CheckInViewModel : ViewModel() {
     private val _showSuccessAnimation = mutableStateOf(false)
     val showSuccessAnimation: State<Boolean> = _showSuccessAnimation
 
+    private val _showFailureAnimation = mutableStateOf(false)
+    val showFailureAnimation: State<Boolean> = _showFailureAnimation
+
     private val _isCheckingOut = mutableStateOf(false)
     val isCheckingOut: State<Boolean> = _isCheckingOut
 
-    private val _countdownTime = mutableStateOf(2)
+    private val _countdownTime = mutableStateOf(5)
     val countdownTime: State<Int> = _countdownTime
 
-    private val _autoCaptureInProgress = mutableStateOf(false)
-    val autoCaptureInProgress: State<Boolean> = _autoCaptureInProgress
+    private val _countdownInProgress = mutableStateOf(false)
+    val countdownInProgress: State<Boolean> = _countdownInProgress
+
+    private val _cameraPermissionGranted = mutableStateOf(false)
+    val cameraPermissionGranted: State<Boolean> = _cameraPermissionGranted
+
+    private val _waitingForPermission = mutableStateOf(false)
+    val waitingForPermission: State<Boolean> = _waitingForPermission
 
     fun startCheckIn() {
         _showCamera.value = true
         _isCheckingOut.value = false
-        _autoCaptureInProgress.value = false
-        _countdownTime.value = 2
+        _waitingForPermission.value = true
+        _countdownInProgress.value = false
+        _countdownTime.value = 5
+        resetAnimations()
     }
 
     fun startCheckOut() {
         _showCamera.value = true
         _isCheckingOut.value = true
-        _autoCaptureInProgress.value = false
-        _countdownTime.value = 2
+        _waitingForPermission.value = true
+        _countdownInProgress.value = false
+        _countdownTime.value = 5
+        resetAnimations()
     }
 
-    fun startAutoCapture() {
-        _autoCaptureInProgress.value = true
-    }
+    fun onCameraPermissionGranted() {
+        _cameraPermissionGranted.value = true
+        _waitingForPermission.value = false
 
-    fun updateCountdown(time: Int) {
-        _countdownTime.value = time
-    }
-
-    fun simulateSuccessfulRecognition() {
-        _isProcessing.value = true
-
-        // Simulate processing delay
+        // Bắt đầu đếm ngược 5 giây sau khi có quyền camera
         kotlinx.coroutines.GlobalScope.launch {
-            delay(1000) // 1 second processing
+            _countdownInProgress.value = true
 
-            // Show success animation
-            _isProcessing.value = false
-            _showSuccessAnimation.value = true
-
-            delay(2000) // Show success animation for 2 seconds
-
-            // Complete the check-in/check-out process
-            if (_isCheckingOut.value) {
-                checkOut()
-            } else {
-                checkIn()
+            // Đếm ngược 5 giây (không hiển thị số)
+            for (i in 5 downTo 1) {
+                _countdownTime.value = i
+                delay(1000)
             }
 
-            // Close camera and return to main screen
-            _showSuccessAnimation.value = false
-            _showCamera.value = false
+            // Chụp ảnh và gửi lên server
+            captureAndProcessImage()
         }
+    }
+
+    private fun captureAndProcessImage() {
+        kotlinx.coroutines.GlobalScope.launch {
+            _isProcessing.value = true
+            _countdownInProgress.value = false
+
+            // Giả lập việc gửi ảnh lên server và xử lý
+            delay(2000) // Giả lập thời gian xử lý
+
+            // Giả lập kết quả từ server (80% thành công, 20% thất bại)
+            val isSuccess = (0..100).random() > 20
+
+            _isProcessing.value = false
+
+            if (isSuccess) {
+                _showSuccessAnimation.value = true
+                delay(2000) // Hiển thị animation thành công 2 giây
+
+                // Thực hiện check-in/check-out
+                if (_isCheckingOut.value) {
+                    checkOut()
+                } else {
+                    checkIn()
+                }
+
+                // Đóng camera và quay về màn hình chính
+                closeCamera()
+            } else {
+                _showFailureAnimation.value = true
+                delay(3000) // Hiển thị animation thất bại 3 giây
+
+                // Reset để thử lại
+                resetForRetry()
+            }
+        }
+    }
+
+    private fun resetForRetry() {
+        _showFailureAnimation.value = false
+        _waitingForPermission.value = false
+        _countdownTime.value = 5
+
+        // Tự động bắt đầu đếm ngược lại
+        kotlinx.coroutines.GlobalScope.launch {
+            _countdownInProgress.value = true
+
+            for (i in 5 downTo 1) {
+                _countdownTime.value = i
+                delay(1000)
+            }
+
+            captureAndProcessImage()
+        }
+    }
+
+    private fun resetAnimations() {
+        _showSuccessAnimation.value = false
+        _showFailureAnimation.value = false
+        _isProcessing.value = false
+        _cameraPermissionGranted.value = false
     }
 
     fun closeCamera() {
         _showCamera.value = false
-        _isProcessing.value = false
-        _showSuccessAnimation.value = false
-        _autoCaptureInProgress.value = false
-        _countdownTime.value = 2
+        resetAnimations()
+        _countdownInProgress.value = false
+        _waitingForPermission.value = false
+        _countdownTime.value = 5
     }
 
     fun checkIn() {
@@ -190,14 +249,15 @@ data class WorkingTime(
 fun CheckInApp(viewModel: CheckInViewModel = viewModel(), navController: NavController) {
     val context = LocalContext.current
 
-    // Camera permission
+    // Camera permission launcher
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) {
-            // Permission granted, camera will show
+            viewModel.onCameraPermissionGranted()
         } else {
-            // Permission denied - handle this case
+            // Permission denied - close camera
+            viewModel.closeCamera()
         }
     }
 
@@ -208,6 +268,8 @@ fun CheckInApp(viewModel: CheckInViewModel = viewModel(), navController: NavCont
                 ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
             if (permissionState != PackageManager.PERMISSION_GRANTED) {
                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            } else {
+                viewModel.onCameraPermissionGranted()
             }
         }
     }
@@ -241,69 +303,55 @@ fun CameraScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val isProcessing by viewModel.isProcessing
     val showSuccessAnimation by viewModel.showSuccessAnimation
+    val showFailureAnimation by viewModel.showFailureAnimation
     val isCheckingOut by viewModel.isCheckingOut
-    val countdownTime by viewModel.countdownTime
-    val autoCaptureInProgress by viewModel.autoCaptureInProgress
-    val coroutineScope = rememberCoroutineScope()
+    val countdownInProgress by viewModel.countdownInProgress
+    val waitingForPermission by viewModel.waitingForPermission
+    val cameraPermissionGranted by viewModel.cameraPermissionGranted
 
     var imageCapture: ImageCapture? by remember { mutableStateOf(null) }
     val cameraExecutor: ExecutorService = remember { Executors.newSingleThreadExecutor() }
 
-    // Auto-capture countdown effect
-    LaunchedEffect(Unit) {
-        if (!autoCaptureInProgress) {
-            viewModel.startAutoCapture()
-
-            // Countdown from 2 to 0
-            for (i in 2 downTo 1) {
-                viewModel.updateCountdown(i)
-                delay(1000)
-            }
-
-            // Capture image and simulate success
-            delay(200) // Small delay before capture
-            viewModel.simulateSuccessfulRecognition()
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize()) {
-        // Camera Preview
-        AndroidView(
-            factory = { ctx ->
-                val previewView = PreviewView(ctx)
-                val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+        // Camera Preview - chỉ hiển thị khi đã có quyền
+        if (cameraPermissionGranted) {
+            AndroidView(
+                factory = { ctx ->
+                    val previewView = PreviewView(ctx)
+                    val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
 
-                cameraProviderFuture.addListener({
-                    val cameraProvider = cameraProviderFuture.get()
-                    val preview = Preview.Builder().build()
-                    imageCapture = ImageCapture.Builder().build()
-                    val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
+                    cameraProviderFuture.addListener({
+                        val cameraProvider = cameraProviderFuture.get()
+                        val preview = Preview.Builder().build()
+                        imageCapture = ImageCapture.Builder().build()
+                        val cameraSelector = CameraSelector.DEFAULT_FRONT_CAMERA
 
-                    preview.setSurfaceProvider(previewView.surfaceProvider)
+                        preview.setSurfaceProvider(previewView.surfaceProvider)
 
-                    try {
-                        cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            cameraSelector,
-                            preview,
-                            imageCapture
-                        )
-                    } catch (exc: Exception) {
-                        Log.e("CameraScreen", "Use case binding failed", exc)
-                    }
-                }, ContextCompat.getMainExecutor(ctx))
+                        try {
+                            cameraProvider.unbindAll()
+                            cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                cameraSelector,
+                                preview,
+                                imageCapture
+                            )
+                        } catch (exc: Exception) {
+                            Log.e("CameraScreen", "Use case binding failed", exc)
+                        }
+                    }, ContextCompat.getMainExecutor(ctx))
 
-                previewView
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+                    previewView
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Overlay UI
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.3f)),
+                .background(Color.Black.copy(alpha = 0.4f)),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // Header
@@ -344,8 +392,10 @@ fun CameraScreen(
                 Canvas(modifier = Modifier.size(250.dp)) {
                     val strokeColor = when {
                         showSuccessAnimation -> Color.Green
+                        showFailureAnimation -> Color.Red
                         isProcessing -> Color.Yellow
-                        autoCaptureInProgress -> Color.White
+                        countdownInProgress -> Color.White
+                        waitingForPermission -> Color.Gray
                         else -> Color.White
                     }
 
@@ -358,11 +408,12 @@ fun CameraScreen(
 
                 when {
                     showSuccessAnimation -> {
-                        // Success checkmark animation
                         SuccessCheckmark()
                     }
+                    showFailureAnimation -> {
+                        FailureX()
+                    }
                     isProcessing -> {
-                        // Processing animation
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -372,15 +423,29 @@ fun CameraScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Processing...",
+                                text = "Đang xử lý...",
                                 color = Color.White,
                                 fontSize = 14.sp
                             )
                         }
                     }
-                    autoCaptureInProgress && countdownTime > 0 -> {
-                        // Countdown display
-                        CountdownDisplay(countdownTime)
+                    waitingForPermission -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = "Camera",
+                                tint = Color.White,
+                                modifier = Modifier.size(50.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Đang chờ quyền camera...",
+                                color = Color.White,
+                                fontSize = 14.sp
+                            )
+                        }
                     }
                 }
             }
@@ -393,47 +458,38 @@ fun CameraScreen(
                 modifier = Modifier.padding(horizontal = 32.dp)
             ) {
                 val instructionText = when {
-                    showSuccessAnimation -> if (isCheckingOut) "Check-out successful!" else "Check-in successful!"
-                    isProcessing -> "Verifying your identity..."
-                    autoCaptureInProgress && countdownTime > 0 -> "Auto-capturing in $countdownTime seconds"
-                    else -> "Position your face within the circle"
+                    showSuccessAnimation -> if (isCheckingOut) "Check-out thành công!" else "Check-in thành công!"
+                    showFailureAnimation -> "Nhận diện thất bại! Đang thử lại..."
+                    isProcessing -> "Đang xác thực danh tính..."
+                    waitingForPermission -> "Vui lòng cấp quyền sử dụng camera"
+                    countdownInProgress -> "Hãy giữ khuôn mặt trong khung hình"
+                    else -> "Định vị khuôn mặt trong khung tròn"
                 }
 
                 Text(
                     text = instructionText,
                     color = Color.White,
                     fontSize = 16.sp,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Medium
                 )
+
+                if (!waitingForPermission && !showSuccessAnimation && !showFailureAnimation) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "• Giữ khuôn mặt thẳng và nhìn vào camera\n• Đảm bảo ánh sáng đầy đủ\n• Không di chuyển trong quá trình chụp",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 20.sp
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(112.dp))
         }
     }
-}
-
-@Composable
-fun CountdownDisplay(count: Int) {
-    val infiniteTransition = rememberInfiniteTransition(label = "countdown_transition")
-
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(500, easing = EaseInOutCubic),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "countdown_scale"
-    )
-
-    Text(
-        text = count.toString(),
-        color = Color.White,
-        fontSize = 72.sp,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.scale(scale)
-    )
 }
 
 @Composable
@@ -445,15 +501,6 @@ fun SuccessCheckmark() {
             stiffness = Spring.StiffnessLow
         ),
         label = "success_scale"
-    )
-
-    val rotation by animateFloatAsState(
-        targetValue = 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "success_rotation"
     )
 
     Box(
@@ -472,8 +519,32 @@ fun SuccessCheckmark() {
     }
 }
 
-// Rest of your existing components (MainScreen, MenuOption, CircularProgressIndicator, etc.)
-// I'll keep them the same as in your original code...
+@Composable
+fun FailureX() {
+    val scale by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "failure_scale"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(120.dp)
+            .scale(scale)
+            .background(Color.Red, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "Failure",
+            tint = Color.White,
+            modifier = Modifier.size(60.dp)
+        )
+    }
+}
 
 @Composable
 fun MainScreen(viewModel: CheckInViewModel, navController: NavController) {
@@ -618,7 +689,7 @@ fun MainScreen(viewModel: CheckInViewModel, navController: NavController) {
                         )
                         Text(
                             text = if (hasCheckedIn && checkOutTime != null)
-                                "Online"
+                                "Offline"
                             else "--",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -646,7 +717,8 @@ fun MainScreen(viewModel: CheckInViewModel, navController: NavController) {
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (hasCheckedIn) Color(0xFF808080) else Color(0xFF000000)
-                        )
+                        ),
+                        enabled = !hasCheckedIn
                     ) {
                         Text(
                             text = "Check-In",
@@ -669,8 +741,9 @@ fun MainScreen(viewModel: CheckInViewModel, navController: NavController) {
                             .height(45.dp),
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (hasCheckedOut) Color(0xFF808080) else Color(0xFF000000)
-                        )
+                            containerColor = if (hasCheckedOut || !hasCheckedIn) Color(0xFF808080) else Color(0xFF000000)
+                        ),
+                        enabled = hasCheckedIn && !hasCheckedOut
                     ) {
                         Text(
                             text = "Check-Out",
@@ -875,7 +948,8 @@ fun CheckInTheme(content: @Composable () -> Unit) {
 }
 
 
-/*package com.example.idfaceapp.presentation.screens
+/*
+package com.example.idfaceapp.presentation.screens
 
 
 import android.Manifest
@@ -1180,7 +1254,7 @@ fun MainScreen(viewModel: CheckInViewModel, navController: NavController) {
             .padding(16.dp)
     ) {
         // Header với thời gian và thông tin user
-        /*Row(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
@@ -1217,7 +1291,7 @@ fun MainScreen(viewModel: CheckInViewModel, navController: NavController) {
                     tint = Color.Black
                 )
             }
-        }*/
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -1818,8 +1892,8 @@ fun CheckInTheme(content: @Composable () -> Unit) {
         content = content
     )
 }
-
 */
+
 /*
 import android.os.Bundle
 import androidx.activity.ComponentActivity
